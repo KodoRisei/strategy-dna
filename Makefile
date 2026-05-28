@@ -1,4 +1,4 @@
-.PHONY: dev dev-detach down migrate migrate-create test lint format seed logs help
+.PHONY: dev dev-detach down migrate migrate-create test lint format seed train logs help
 
 # ── Environment ───────────────────────────────────────────────────────────────
 ENV_FILE := .env
@@ -58,6 +58,13 @@ format:
 # ── Utilities ─────────────────────────────────────────────────────────────────
 seed:
 	docker compose exec backend python /app/scripts/seed_db.py
+
+train:
+	docker compose run --rm \
+		-v $(shell pwd)/ml_models:/repo/ml_models \
+		-e PYTHONPATH=/app:/repo \
+		backend \
+		python /repo/ml_models/strategy_classifier/train.py
 
 logs:
 	docker compose logs -f

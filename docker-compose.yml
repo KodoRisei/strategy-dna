@@ -105,6 +105,8 @@ volumes:
   postgres_data:
   redis_data:
   uploads:
+  frontend_node_modules:
+  frontend_next:
 
 networks:
   internal:

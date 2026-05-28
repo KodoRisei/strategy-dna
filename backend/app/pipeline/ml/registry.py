@@ -6,7 +6,7 @@ from pathlib import Path
 
 logger = structlog.get_logger(__name__)
 
-MODELS_DIR = Path(__file__).parent.parent.parent.parent.parent / "ml-models"
+MODELS_DIR = Path(__file__).parent.parent.parent.parent.parent / "ml_models"
 
 
 class ModelRegistry:

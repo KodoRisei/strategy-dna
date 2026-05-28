@@ -62,7 +62,7 @@ class AnalysisRepository:
         result = await self._session.execute(
             select(PipelineStageLogModel)
             .where(PipelineStageLogModel.analysis_id == analysis_id)
-            .order_by(PipelineStageLogModel.started_at.desc())
+            .order_by(PipelineStageLogModel.started_at.asc())
             .limit(limit)
         )
         return list(result.scalars().all())

@@ -1,11 +1,11 @@
 """
 Stage 7 — Embedding Generation.
 
-Projects 256-d feature vector to 1536-d embedding for pgvector similarity search.
-Phase 1: Uses PCA-like random projection as placeholder.
-Phase 6: Trained contrastive embedding model.
+Projects feature vector to 1536-d embedding for pgvector similarity search.
+Uses PCA embedding model when available; falls back to stable random projection.
 """
 import structlog
+import numpy as np
 
 from app.pipeline.base import PipelineContext
 
@@ -27,17 +27,23 @@ class EmbedStage:
             registry = get_model_registry()
             embed_model = registry.get_embedding_model()
 
-            if embed_model is not None:
-                import numpy as np
-                feat = np.array(ctx.feature_vector, dtype=float).reshape(1, -1)
-                embedding = embed_model.transform(feat)[0]
-                ctx.embedding = embedding.tolist()
+            feat = np.array(ctx.feature_vector, dtype=float).reshape(1, -1)
+
+            if embed_model is not None and isinstance(embed_model, dict):
+                # Apply trained scaler → PCA to get compact semantic embedding
+                scaler = embed_model["scaler"]
+                pca = embed_model["pca"]
+                feat_scaled = scaler.transform(feat)
+                pca_vec = pca.transform(feat_scaled)[0]  # shape: (n_components,)
+                # Expand to EMBEDDING_DIM via stable random projection
+                ctx.embedding = _expand_to_dim(pca_vec, EMBEDDING_DIM)
             else:
                 ctx.embedding = _random_projection(ctx.feature_vector, EMBEDDING_DIM)
 
             logger.info(
                 "embed_complete",
                 dim=len(ctx.embedding),
+                used_model=embed_model is not None,
                 analysis_id=str(ctx.analysis_id),
             )
         except Exception as exc:
@@ -47,25 +53,31 @@ class EmbedStage:
         return ctx
 
 
-def _random_projection(features: list[float], output_dim: int) -> list[float]:
-    """Stable random projection using the feature vector as its own seed."""
-    import hashlib
-    import numpy as np
+def _expand_to_dim(compact: np.ndarray, output_dim: int) -> list[float]:
+    """Stable random projection from compact PCA embedding to output_dim."""
+    # Use the compact vector's hash as seed for reproducibility
+    seed = abs(hash(compact.tobytes())) % (2**31)
+    rng = np.random.default_rng(seed)
+    P = rng.standard_normal((len(compact), output_dim)) / np.sqrt(output_dim)
+    embedding = compact @ P
+    norm = np.linalg.norm(embedding)
+    if norm > 0:
+        embedding = embedding / norm
+    return embedding.tolist()
 
-    # Deterministic seed from feature values
+
+def _random_projection(features: list[float], output_dim: int) -> list[float]:
+    """Stable random projection using feature values as seed."""
+    import hashlib
     seed_bytes = hashlib.sha256(str(features[:10]).encode()).digest()
     seed = int.from_bytes(seed_bytes[:4], "big")
     rng = np.random.default_rng(seed)
 
     feat = np.array(features, dtype=float)
     feat_norm = feat / (np.linalg.norm(feat) + 1e-8)
-
-    projection_matrix = rng.standard_normal((len(feat), output_dim)) / np.sqrt(output_dim)
-    embedding = feat_norm @ projection_matrix
-
-    # L2 normalize
+    P = rng.standard_normal((len(feat), output_dim)) / np.sqrt(output_dim)
+    embedding = feat_norm @ P
     norm = np.linalg.norm(embedding)
     if norm > 0:
         embedding = embedding / norm
-
     return embedding.tolist()
