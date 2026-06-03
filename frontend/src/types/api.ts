@@ -34,6 +34,7 @@ export interface SimilarStrategyItem {
   strategy_type: string;
   risk_tier: string;
   is_verified: boolean;
+  similarity: number;
   top_strategy: string | null;
   overall_confidence: number | null;
 }

@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     # CORS
     ALLOWED_ORIGINS: str = "http://localhost:3000"
 
+    # Observability
+    SENTRY_DSN: str = ""
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.1
+
     # Feature flags
     ENABLE_FRAUD_DETECTION: bool = True
     ENABLE_SIMILARITY_SEARCH: bool = True

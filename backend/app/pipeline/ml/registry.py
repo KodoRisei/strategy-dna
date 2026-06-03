@@ -12,6 +12,7 @@ MODELS_DIR = Path(__file__).parent.parent.parent.parent.parent / "ml_models"
 class ModelRegistry:
     def __init__(self) -> None:
         self._classifier = None
+        self._label_encoder = None
         self._embedding_model = None
         self._anomaly_detector = None
         self._loaded = False
@@ -28,7 +29,14 @@ class ModelRegistry:
         if path.exists():
             import pickle
             with open(path, "rb") as f:
-                self._classifier = pickle.load(f)
+                artifact = pickle.load(f)
+            # Support both legacy (bare model) and new (dict with label_encoder) formats
+            if isinstance(artifact, dict) and "model" in artifact:
+                self._classifier = artifact["model"]
+                self._label_encoder = artifact.get("label_encoder")
+            else:
+                self._classifier = artifact
+                self._label_encoder = None
             logger.info("classifier_loaded", path=str(path))
         else:
             logger.info("classifier_not_found_using_heuristic", expected_path=str(path))
@@ -43,6 +51,9 @@ class ModelRegistry:
 
     def get_classifier(self):
         return self._classifier
+
+    def get_label_encoder(self):
+        return self._label_encoder
 
     def get_embedding_model(self):
         return self._embedding_model

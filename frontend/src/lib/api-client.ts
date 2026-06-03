@@ -10,12 +10,24 @@ class ApiError extends Error {
   }
 }
 
+// Module-level token storage — populated by TokenSync component from NextAuth session
+let _authToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  _authToken = token;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const url = `${API_BASE}${path}`;
-  const response = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...init?.headers },
-    ...init,
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init?.headers as Record<string, string>),
+  };
+  if (_authToken) {
+    headers["Authorization"] = `Bearer ${_authToken}`;
+  }
+
+  const response = await fetch(url, { ...init, headers });
 
   if (!response.ok) {
     const text = await response.text().catch(() => "Unknown error");
@@ -43,7 +55,10 @@ export const apiClient = {
     const formData = new FormData();
     formData.append("file", file);
 
-    const response = await fetch(url, { method: "POST", body: formData });
+    const headers: Record<string, string> = {};
+    if (_authToken) headers["Authorization"] = `Bearer ${_authToken}`;
+
+    const response = await fetch(url, { method: "POST", body: formData, headers });
     if (!response.ok) {
       const text = await response.text().catch(() => "Upload failed");
       throw new ApiError(response.status, text);

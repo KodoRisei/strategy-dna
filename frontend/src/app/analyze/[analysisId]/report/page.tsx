@@ -1,8 +1,19 @@
 "use client";
 
-import { use } from "react";
+import { use, useMemo } from "react";
 import Link from "next/link";
+import {
+  ComposedChart,
+  Area,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
 import { useReport } from "@/hooks/useReport";
+import { useSimilar } from "@/hooks/useSimilar";
 import {
   STRATEGY_LABELS,
   SEVERITY_COLORS,
@@ -10,7 +21,9 @@ import {
   type FraudSignal,
   type RiskProfile,
   type StrategyClassification,
+  type EquityPoint,
 } from "@/types/report";
+import type { SimilarStrategyItem } from "@/types/api";
 import { cn, formatPercent, formatNumber, confidenceColor, confidenceLabel } from "@/lib/utils";
 
 export default function ReportPage({
@@ -20,6 +33,7 @@ export default function ReportPage({
 }) {
   const { analysisId } = use(params);
   const { report, isLoading, error } = useReport(analysisId);
+  const { similar } = useSimilar(analysisId);
 
   if (isLoading) return <LoadingState />;
   if (error || !report) return <ErrorState analysisId={analysisId} />;
@@ -56,6 +70,11 @@ export default function ReportPage({
           can produce similar equity curves. Do not treat as definitive conclusions.
         </div>
 
+        {/* Equity Curve */}
+        {report.reconstructed_series && report.reconstructed_series.length > 1 && (
+          <EquityCurveChart series={report.reconstructed_series} />
+        )}
+
         {/* Strategy Classification */}
         {report.strategy_classification && (
           <StrategyCard classification={report.strategy_classification} />
@@ -71,10 +90,126 @@ export default function ReportPage({
 
         {/* AI Explanation */}
         {report.ai_explanation && <AIExplanation explanation={report.ai_explanation} />}
+
+        {/* Similar Strategies */}
+        {similar.length > 0 && <SimilarStrategies items={similar} />}
       </div>
     </main>
   );
 }
+
+// ─── Equity Curve Chart ──────────────────────────────────────────────────────
+
+interface ChartPoint {
+  label: string;
+  equity: number;
+  drawdownDepth: number;
+}
+
+function EquityCurveChart({ series }: { series: EquityPoint[] }) {
+  const data = useMemo<ChartPoint[]>(() => {
+    let runMax = -Infinity;
+    return series.map((pt) => {
+      runMax = Math.max(runMax, pt.equity);
+      const label = formatAxisLabel(pt.timestamp);
+      return { label, equity: pt.equity, drawdownDepth: runMax - pt.equity };
+    });
+  }, [series]);
+
+  const allEquity = series.map((p) => p.equity);
+  const minEq = Math.min(...allEquity);
+  const maxEq = Math.max(...allEquity);
+  const pad = (maxEq - minEq) * 0.05 || 1;
+  const yMin = Math.floor(minEq - pad);
+  const yMax = Math.ceil(maxEq + pad);
+
+  // Show at most 8 ticks on X axis
+  const tickInterval = Math.max(1, Math.floor(data.length / 8));
+
+  return (
+    <div className="panel p-6">
+      <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
+        Reconstructed Equity Curve
+        <span className="ml-2 text-xs font-normal text-gray-600 normal-case">
+          ({series.length} points)
+        </span>
+      </h2>
+      <ResponsiveContainer width="100%" height={220}>
+        <ComposedChart data={data} margin={{ top: 4, right: 8, bottom: 0, left: 8 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" vertical={false} />
+          <XAxis
+            dataKey="label"
+            tick={{ fill: "#6b7280", fontSize: 10 }}
+            tickLine={false}
+            axisLine={false}
+            interval={tickInterval}
+          />
+          <YAxis
+            domain={[yMin, yMax]}
+            tick={{ fill: "#6b7280", fontSize: 10 }}
+            tickLine={false}
+            axisLine={false}
+            width={48}
+            tickFormatter={(v: number) => v.toLocaleString()}
+          />
+          <Tooltip
+            contentStyle={{
+              background: "#111827",
+              border: "1px solid #374151",
+              borderRadius: 6,
+              fontSize: 12,
+              color: "#f3f4f6",
+            }}
+            formatter={(value: number, name: string) => {
+              if (name === "drawdownDepth") return [value.toLocaleString(), "Drawdown"];
+              return [value.toLocaleString(), "Equity"];
+            }}
+            labelStyle={{ color: "#9ca3af", marginBottom: 4 }}
+          />
+          {/* Transparent base — equity value stacked from 0 */}
+          <Area
+            type="monotone"
+            dataKey="equity"
+            stackId="curve"
+            stroke="#6366f1"
+            strokeWidth={1.5}
+            fill="transparent"
+            dot={false}
+            activeDot={{ r: 3, fill: "#6366f1" }}
+          />
+          {/* Drawdown depth stacked on top of equity — red shading from equity up to running max */}
+          <Area
+            type="monotone"
+            dataKey="drawdownDepth"
+            stackId="curve"
+            stroke="none"
+            fill="#ef4444"
+            fillOpacity={0.18}
+            dot={false}
+            activeDot={false}
+          />
+        </ComposedChart>
+      </ResponsiveContainer>
+      <p className="text-xs text-gray-600 mt-2">
+        Red shading indicates drawdown from running peak.
+      </p>
+    </div>
+  );
+}
+
+function formatAxisLabel(ts: string): string {
+  try {
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return ts.slice(0, 10);
+    const mo = String(d.getMonth() + 1).padStart(2, "0");
+    const dy = String(d.getDate()).padStart(2, "0");
+    return `${mo}/${dy}`;
+  } catch {
+    return ts.slice(0, 5);
+  }
+}
+
+// ─── Strategy Card ───────────────────────────────────────────────────────────
 
 function StrategyCard({ classification }: { classification: StrategyClassification }) {
   const sorted = Object.entries(classification.probabilities).sort(([, a], [, b]) => b - a);
@@ -117,6 +252,8 @@ function StrategyCard({ classification }: { classification: StrategyClassificati
   );
 }
 
+// ─── Risk Panel ──────────────────────────────────────────────────────────────
+
 function RiskPanel({ risk }: { risk: RiskProfile }) {
   const metrics = [
     { label: "Sharpe Ratio", value: formatNumber(risk.sharpe_ratio), note: "annualized" },
@@ -150,6 +287,8 @@ function RiskPanel({ risk }: { risk: RiskProfile }) {
   );
 }
 
+// ─── Fraud Signals ───────────────────────────────────────────────────────────
+
 function FraudSignalsPanel({ signals }: { signals: FraudSignal[] }) {
   return (
     <div className="panel p-6">
@@ -180,6 +319,8 @@ function FraudSignalsPanel({ signals }: { signals: FraudSignal[] }) {
   );
 }
 
+// ─── AI Explanation ──────────────────────────────────────────────────────────
+
 function AIExplanation({ explanation }: { explanation: string }) {
   return (
     <div className="panel p-6">
@@ -192,6 +333,64 @@ function AIExplanation({ explanation }: { explanation: string }) {
     </div>
   );
 }
+
+// ─── Similar Strategies ──────────────────────────────────────────────────────
+
+function SimilarStrategies({ items }: { items: SimilarStrategyItem[] }) {
+  return (
+    <div className="panel p-6">
+      <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
+        Similar Strategies ({items.length})
+      </h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {items.map((item) => (
+          <SimilarCard key={item.fingerprint_id} item={item} />
+        ))}
+      </div>
+      <p className="text-xs text-gray-600 mt-3">
+        Cosine similarity against verified strategy fingerprints in database.
+      </p>
+    </div>
+  );
+}
+
+function SimilarCard({ item }: { item: SimilarStrategyItem }) {
+  const simPct = Math.round(item.similarity * 100);
+  const simColor =
+    item.similarity >= 0.85
+      ? "text-green-400 bg-green-900/30 border-green-700/50"
+      : item.similarity >= 0.7
+      ? "text-yellow-400 bg-yellow-900/30 border-yellow-700/50"
+      : "text-gray-400 bg-gray-800 border-gray-700";
+
+  return (
+    <div className="flex items-center justify-between border border-gray-700 rounded-lg px-4 py-3 bg-gray-900/50">
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-white truncate">
+          {STRATEGY_LABELS[item.strategy_type] ?? item.strategy_type}
+        </div>
+        <div className="flex items-center gap-2 mt-1">
+          <span className={cn("text-xs font-mono uppercase", RISK_TIER_COLORS[item.risk_tier as keyof typeof RISK_TIER_COLORS] ?? "text-gray-500")}>
+            {item.risk_tier} risk
+          </span>
+          {item.is_verified && (
+            <span className="text-xs text-brand-400 font-mono">✓ verified</span>
+          )}
+          {item.overall_confidence != null && (
+            <span className="text-xs text-gray-600 font-mono">
+              {formatPercent(item.overall_confidence)} conf
+            </span>
+          )}
+        </div>
+      </div>
+      <div className={cn("ml-3 shrink-0 text-sm font-bold font-mono px-2 py-1 rounded border", simColor)}>
+        {simPct}%
+      </div>
+    </div>
+  );
+}
+
+// ─── Loading / Error ─────────────────────────────────────────────────────────
 
 function LoadingState() {
   return (

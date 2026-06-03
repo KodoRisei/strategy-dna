@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from app.dependencies import AnalysisRepo, DBSession
+from app.dependencies import AnalysisRepo, DBSession, CurrentUserId
 
 router = APIRouter(prefix="/v1/analyses", tags=["analyses"])
 logger = structlog.get_logger(__name__)
@@ -26,16 +26,38 @@ class AnalysisResponse(BaseModel):
     created_at: str
 
 
+class AnalysisListResponse(BaseModel):
+    analyses: list[AnalysisResponse]
+    total: int
+
+
+@router.get("", response_model=AnalysisListResponse)
+async def list_analyses(
+    analysis_repo: AnalysisRepo, user_id: CurrentUserId
+) -> AnalysisListResponse:
+    analyses = await analysis_repo.list_for_user(user_id, limit=50)
+    items = [
+        AnalysisResponse(
+            analysis_id=str(a.id),
+            status=a.status,
+            stage=a.stage,
+            stage_progress=a.stage_progress,
+            created_at=a.created_at.isoformat(),
+        )
+        for a in analyses
+    ]
+    return AnalysisListResponse(analyses=items, total=len(items))
+
+
 @router.post("", response_model=AnalysisResponse, status_code=status.HTTP_201_CREATED)
 async def create_analysis(
     analysis_repo: AnalysisRepo,
-    db: DBSession,
+    user_id: CurrentUserId,
 ) -> AnalysisResponse:
     """Create a new analysis record. Upload artifacts, then call /start to run the pipeline."""
-    placeholder_user_id = uuid.UUID("00000000-0000-0000-0000-000000000001")
-    await _ensure_seed_user(db, placeholder_user_id)
-
-    analysis = await analysis_repo.create(user_id=placeholder_user_id)
+    analysis = await analysis_repo.create(user_id=user_id)
+    from app.infrastructure.metrics import analyses_total
+    analyses_total.inc()
     logger.info("analysis_created", analysis_id=str(analysis.id))
 
     return AnalysisResponse(
@@ -132,18 +154,3 @@ async def stream_analysis(analysis_id: str, analysis_repo: AnalysisRepo) -> Even
     return EventSourceResponse(event_gen())
 
 
-async def _ensure_seed_user(db, user_id: uuid.UUID) -> None:
-    from sqlalchemy import select
-    from app.infrastructure.database.models import UserModel
-    from passlib.context import CryptContext
-
-    result = await db.execute(select(UserModel).where(UserModel.id == user_id))
-    if result.scalar_one_or_none() is None:
-        pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
-        user = UserModel(
-            id=user_id,
-            email="demo@strategydna.ai",
-            hashed_password=pwd_ctx.hash("demo"),
-        )
-        db.add(user)
-        await db.commit()

@@ -9,6 +9,7 @@ services:
       ENVIRONMENT: development
       LOG_LEVEL: DEBUG
       PYTHONDONTWRITEBYTECODE: "1"
+      ALLOWED_ORIGINS: "http://localhost:3000,http://localhost:3001,http://frontend:3000"
 
   worker:
     volumes:

@@ -7,6 +7,7 @@ Phase 3: Loads trained model from ml/registry.py.
 """
 import structlog
 
+from app.infrastructure.metrics import classification_predictions
 from app.pipeline.base import PipelineContext
 
 logger = structlog.get_logger(__name__)
@@ -33,8 +34,13 @@ class ClassifyStage:
             classifier = registry.get_classifier()
 
             if classifier is not None:
+                le = registry.get_label_encoder()
                 probs = classifier.predict_proba([ctx.feature_vector])[0]
-                probabilities = dict(zip(STRATEGY_TYPES[:len(probs)], probs.tolist()))
+                if le is not None:
+                    class_names = list(le.classes_)
+                else:
+                    class_names = STRATEGY_TYPES[:len(probs)]
+                probabilities = dict(zip(class_names, probs.tolist()))
             else:
                 # Heuristic fallback when no model is trained yet
                 probabilities = _heuristic_classify(ctx.computed_metrics)
@@ -48,6 +54,7 @@ class ClassifyStage:
                 "confidence": confidence,
             }
             ctx.classification_confidence = confidence
+            classification_predictions.labels(strategy_type=top_strategy).inc()
 
             logger.info(
                 "classification_complete",

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { SessionProvider } from "next-auth/react";
+import { TokenSync } from "@/components/TokenSync";
 
 export const metadata: Metadata = {
   title: "StrategyDNA — Trading Strategy Forensics",
@@ -10,7 +12,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className="dark">
-      <body className="min-h-screen antialiased">{children}</body>
+      <body className="min-h-screen antialiased">
+        <SessionProvider>
+          <TokenSync />
+          {children}
+        </SessionProvider>
+      </body>
     </html>
   );
 }

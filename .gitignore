@@ -26,8 +26,8 @@ env/
 *.pth
 *.pkl
 *.joblib
-ml-models/*/artifacts/*.pt
-ml-models/*/artifacts/*.pkl
+ml_models/*/artifacts/*.pt
+ml_models/*/artifacts/*.pkl
 
 # Node.js
 node_modules/

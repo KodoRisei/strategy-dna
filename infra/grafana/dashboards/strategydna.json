@@ -1,0 +1,98 @@
+{
+  "title": "StrategyDNA Pipeline",
+  "uid": "strategydna-pipeline",
+  "version": 1,
+  "schemaVersion": 38,
+  "refresh": "30s",
+  "time": { "from": "now-1h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Analyses Created (rate/min)",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 8 },
+      "targets": [
+        {
+          "expr": "rate(sdna_analyses_total[1m]) * 60",
+          "legendFormat": "created/min",
+          "datasource": { "type": "prometheus" }
+        },
+        {
+          "expr": "rate(sdna_analyses_completed_total[1m]) * 60",
+          "legendFormat": "completed/min",
+          "datasource": { "type": "prometheus" }
+        },
+        {
+          "expr": "rate(sdna_analyses_failed_total[1m]) * 60",
+          "legendFormat": "failed/min",
+          "datasource": { "type": "prometheus" }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "min": 0 } }
+    },
+    {
+      "id": 2,
+      "title": "Active Pipeline Workers",
+      "type": "stat",
+      "gridPos": { "x": 8, "y": 0, "w": 4, "h": 8 },
+      "targets": [
+        {
+          "expr": "sdna_active_workers",
+          "legendFormat": "workers",
+          "datasource": { "type": "prometheus" }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "thresholds": { "steps": [
+        { "color": "green", "value": 0 },
+        { "color": "yellow", "value": 3 },
+        { "color": "red", "value": 8 }
+      ] } } }
+    },
+    {
+      "id": 3,
+      "title": "Pipeline Stage Duration P50 / P99 (s)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum by (stage, le) (rate(sdna_pipeline_stage_duration_seconds_bucket[5m])))",
+          "legendFormat": "p50 {{stage}}",
+          "datasource": { "type": "prometheus" }
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (stage, le) (rate(sdna_pipeline_stage_duration_seconds_bucket[5m])))",
+          "legendFormat": "p99 {{stage}}",
+          "datasource": { "type": "prometheus" }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "min": 0 } }
+    },
+    {
+      "id": 4,
+      "title": "Classification Distribution",
+      "type": "piechart",
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (strategy_type) (sdna_classification_predictions_total)",
+          "legendFormat": "{{strategy_type}}",
+          "datasource": { "type": "prometheus" }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Request Rate (req/s)",
+      "type": "timeseries",
+      "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "rate(http_requests_total[1m])",
+          "legendFormat": "{{method}} {{handler}}",
+          "datasource": { "type": "prometheus" }
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "min": 0 } }
+    }
+  ]
+}
